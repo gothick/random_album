@@ -55,7 +55,15 @@ def do_stuff(i):
         print('playing')
         sleep(1)
     else:
-        ra.play_random_album(config.PLAYLISTS[i], device_name, config.ALBUM_MINIMUM_TRACKS)
+        try:
+            ra.play_random_album(config.PLAYLISTS[i], device_name, config.ALBUM_MINIMUM_TRACKS)
+        except Exception:
+            # We're called on the GPIO library's callback thread. An exception
+            # escaping from here would kill that thread, and with it every
+            # button, while leaving the process running so that systemd
+            # wouldn't know to restart it.
+            logging.exception(f'Button press {i} failed.')
+            return
     if gpio_available:
         leds[i].blink(on_time = 0.1, off_time = 0.1, n = 3)
 

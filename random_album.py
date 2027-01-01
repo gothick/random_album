@@ -1,4 +1,5 @@
 import spotipy
+import requests
 import random
 import logging
 import threading
@@ -50,6 +51,16 @@ class RandomAlbum:
             self.__sp = spotipy.Spotify(auth_manager=auth_manager)
         return self.__sp
 
+    def __retry_dropped_connection(self, func, *args, **kwargs):
+        # A pooled connection can be closed by the other end while it's idle,
+        # and we only find out when we next use it. Spotipy doesn't retry that
+        # kind of failure itself, so try once more, on a fresh connection.
+        try:
+            return func(*args, **kwargs)
+        except requests.exceptions.ConnectionError as e:
+            logging.warning(f'Connection to Spotify failed; retrying once. ({e})')
+            return func(*args, **kwargs)
+
     def __find_playlist_by_name(self, sp, name):
         results = sp.current_user_playlists(limit = 50, offset = 0)
         playlists = results['items']
@@ -61,7 +72,7 @@ class RandomAlbum:
         return playlist
 
     def __find_device_id_by_name(self, sp, name):
-        results = sp.devices()
+        results = self.__retry_dropped_connection(sp.devices)
         devices = results['devices']
         device = next(filter(lambda d: d['name'] == name, devices), None)
         if device:
@@ -217,7 +228,7 @@ class RandomAlbum:
                 print(f"...with {track['album_total_tracks']} tracks.")
                 logging.info(f"Attempting to play album '{track['album_name']}' by {track['artist']}")
                 try:
-                    sp.start_playback(context_uri = track['album_uri'], device_id = device_id)
+                    self.__retry_dropped_connection(sp.start_playback, context_uri = track['album_uri'], device_id = device_id)
                     print("Started playback of entire album.")
                     return
                 except spotipy.SpotifyException:
